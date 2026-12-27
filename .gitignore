@@ -1,0 +1,14 @@
+# Rust build artifacts
+/target/
+
+# macOS metadata
+.DS_Store
+
+# Personal cue/config files & backups
+cues.json
+cues.json.bak
+cues.json.tmp
+
+# Local editor/IDE files
+.vscode/
+.idea/
