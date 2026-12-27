@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: cargo test
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package & sign macOS .app
+        run: |
+          APP="dist/MTC to OSC (egui).app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/release/MTC-to-OSC-egui "$APP/Contents/MacOS/MTC-to-OSC-egui"
+          chmod +x "$APP/Contents/MacOS/MTC-to-OSC-egui"
+          cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
+          cat > "$APP/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>MTC to OSC (egui)</string>
+            <key>CFBundleExecutable</key><string>MTC-to-OSC-egui</string>
+            <key>CFBundleIdentifier</key><string>com.mtctoosc.egui</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>MTC to OSC needs audio input access to decode LTC (SMPTE Linear Timecode).</string>
+          </dict></plist>
+          EOF
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" MTC-to-OSC-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: MTC-to-OSC-macOS.zip
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run tests
+        run: cargo test
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Prepare Windows executable
+        shell: pwsh
+        run: Copy-Item target\release\MTC-to-OSC-egui.exe MTC-to-OSC-Windows.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: MTC-to-OSC-Windows.exe
+
+  release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
